@@ -1,0 +1,18 @@
+schema_version = "1.0.0"
+
+id = "anim_mixer"
+version = "0.1.0"
+name = "Anim Mixer"
+tagline = "Simplified workspace to cut, mix, blend, mask, and merge animations."
+maintainer = "Taha"
+type = "add-on"
+
+blender_version_min = "5.0.0"
+license = [
+  "SPDX:GPL-3.0-or-later",
+]
+
+tags = ["Animation", "Rigging", "Sequencer"]
+
+[permissions]
+files = "Import FBX/Blend animation clips and export merged FBX animations"

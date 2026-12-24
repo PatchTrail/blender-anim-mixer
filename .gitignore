@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*.blend
+*.blend1
+*.fbx
+.DS_Store
