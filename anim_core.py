@@ -481,12 +481,19 @@ ARP_POLE_GROUPS = {
 
 
 def get_pole_parent_mode(obj: bpy.types.Object, pole_bone_name: str) -> Optional[str]:
-    """Return 'LOCAL', 'GLOBAL', or None for an ARP 3 pole bone."""
+    """Return 'LOCAL', 'GLOBAL', 'SMART', or None for an ARP 3 pole bone."""
     if obj is None or obj.type != 'ARMATURE' or obj.pose is None:
         return None
     pb = obj.pose.bones.get(pole_bone_name)
     if pb is None:
         return None
+    if "pole_parent" in pb.keys():
+        val = int(round(float(pb["pole_parent"])))
+        if val == 1:
+            return 'LOCAL'
+        if val == 2:
+            return 'SMART'
+        return 'GLOBAL'
     c_local = pb.constraints.get("Child Of_local")
     c_global = pb.constraints.get("Child Of_global")
     if c_local is not None and c_local.influence > 0.5:
@@ -497,7 +504,7 @@ def get_pole_parent_mode(obj: bpy.types.Object, pole_bone_name: str) -> Optional
 
 
 def set_pole_parent_mode(obj: bpy.types.Object, group: str, mode: str) -> int:
-    """Switch ARP 3 knee/elbow pole bones between LOCAL (follow limb/body) and GLOBAL (c_traj).
+    """Switch ARP 3 knee/elbow pole bones between LOCAL (1) and GLOBAL (0) via pole_parent.
 
     Updates the target Child Of constraint inverse matrix so the pole stays in place
     with zero visual snap/pop when toggled.
@@ -515,32 +522,32 @@ def set_pole_parent_mode(obj: bpy.types.Object, group: str, mode: str) -> int:
             continue
         c_local = pb.constraints.get("Child Of_local")
         c_global = pb.constraints.get("Child Of_global")
-        c_smart = pb.constraints.get("Child Of_smart")
-        if c_local is None and c_global is None:
+        if c_local is None and c_global is None and "pole_parent" not in pb.keys():
             continue
 
-        # Capture current pose matrix in armature space before flipping constraints.
         bpy.context.view_layer.update()
         cur_arm_mat = pb.matrix.copy()
 
         target_con = c_local if mode == 'LOCAL' else c_global
-        other_con = c_global if mode == 'LOCAL' else c_local
+        if target_con is not None and target_con.target == obj and target_con.subtarget in obj.pose.bones:
+            sub_pb = obj.pose.bones[target_con.subtarget]
+            target_con.inverse_matrix = sub_pb.bone.matrix_local.inverted()
+            if (sub_pb.matrix - sub_pb.bone.matrix_local).to_translation().length > 1e-4:
+                pb_rest = pb.bone.matrix_local
+                target_con.inverse_matrix = sub_pb.matrix.inverted() @ cur_arm_mat @ pb_rest.inverted()
 
-        if other_con is not None:
-            other_con.influence = 0.0
-        if c_smart is not None:
-            c_smart.influence = 0.0
-        if target_con is not None:
-            if target_con.target == obj and target_con.subtarget in obj.pose.bones:
-                sub_pb = obj.pose.bones[target_con.subtarget]
-                # Keep pole visually stationary when switching parent space.
-                target_con.inverse_matrix = sub_pb.bone.matrix_local.inverted()
-                # If the parent bone is currently posed, compensate offset cleanly.
-                if (sub_pb.matrix - sub_pb.bone.matrix_local).to_translation().length > 1e-4:
-                    pb_rest = pb.bone.matrix_local
-                    target_con.inverse_matrix = sub_pb.matrix.inverted() @ cur_arm_mat @ pb_rest.inverted()
-            target_con.influence = 1.0
+        if "pole_parent" in pb.keys():
+            pb["pole_parent"] = 1 if mode == 'LOCAL' else 0
+            # Keep UI/depsgraph in sync with the driven Child Of constraints.
+            obj.update_tag()
+        else:
+            other_con = c_global if mode == 'LOCAL' else c_local
+            if other_con is not None:
+                other_con.influence = 0.0
+            if target_con is not None:
+                target_con.influence = 1.0
         changed += 1
+    bpy.context.view_layer.update()
     return changed
 
 
