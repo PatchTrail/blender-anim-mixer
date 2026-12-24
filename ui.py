@@ -92,6 +92,30 @@ def _draw_mixer_ui(layout: bpy.types.UILayout, context) -> None:
             op.enable = not is_on
             row.operator("animmix.remove_mover", text="", icon='X')
 
+        # ARP 3 Knee / Elbow Pole Parent quick toggles
+        leg_mode = anim_core.get_pole_parent_mode(obj, "c_leg_pole.l")
+        arm_mode = anim_core.get_pole_parent_mode(obj, "c_arms_pole.l")
+        if leg_mode or arm_mode:
+            row = box.row(align=True)
+            if leg_mode:
+                op = row.operator(
+                    "animmix.toggle_pole_parent",
+                    text=f"Knees: {leg_mode.title()}",
+                    icon='CONSTRAINT_BONE',
+                    depress=(leg_mode == 'LOCAL'),
+                )
+                op.group = 'LEGS'
+                op.mode = 'TOGGLE'
+            if arm_mode:
+                op = row.operator(
+                    "animmix.toggle_pole_parent",
+                    text=f"Elbows: {arm_mode.title()}",
+                    icon='CONSTRAINT_BONE',
+                    depress=(arm_mode == 'LOCAL'),
+                )
+                op.group = 'ARMS'
+                op.mode = 'TOGGLE'
+
     # ── 3. Clip Mixer ─────────────────────────────────────────────────────────
     box = layout.box()
     box.label(text=f"3. Clip Mixer ({obj.name})", icon='ACTION')

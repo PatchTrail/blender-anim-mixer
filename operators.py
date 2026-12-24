@@ -473,6 +473,49 @@ class ANIMMIX_OT_remove_mover(bpy.types.Operator):
 # Clip Mixer Operators
 # ─────────────────────────────────────────────────────────────────────────────
 
+class ANIMMIX_OT_toggle_pole_parent(bpy.types.Operator):
+    bl_idname = "animmix.toggle_pole_parent"
+    bl_label = "Toggle Pole Parent (Global / Local)"
+    bl_description = "Switch ARP 3 knee or elbow IK pole targets between Global (c_traj) and Local (follow foot/body)"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    group: EnumProperty(
+        items=[
+            ('LEGS', "Knees", "Toggle knee IK poles (c_leg_pole.l / .r)"),
+            ('ARMS', "Elbows", "Toggle elbow IK poles (c_arms_pole.l / .r)"),
+            ('ALL', "All Poles", "Toggle both knee and elbow IK poles"),
+        ],
+        default='LEGS',
+    )
+    mode: EnumProperty(
+        items=[
+            ('TOGGLE', "Toggle", "Flip between Global and Local"),
+            ('LOCAL', "Local", "Follow foot/body (great for kicks, jumps, crouches)"),
+            ('GLOBAL', "Global", "Stay with c_traj (great for walks, runs)"),
+        ],
+        default='TOGGLE',
+    )
+
+    def execute(self, context):
+        obj = anim_core.get_active_anim_object(context)
+        if obj is None or obj.type != 'ARMATURE':
+            self.report({'WARNING'}, "Select an armature first")
+            return {'CANCELLED'}
+        if self.mode == 'TOGGLE':
+            sample_bone = 'c_arms_pole.l' if self.group == 'ARMS' else 'c_leg_pole.l'
+            cur = anim_core.get_pole_parent_mode(obj, sample_bone)
+            target_mode = 'GLOBAL' if cur == 'LOCAL' else 'LOCAL'
+        else:
+            target_mode = self.mode
+
+        count = anim_core.set_pole_parent_mode(obj, self.group, target_mode)
+        if count == 0:
+            self.report({'WARNING'}, "No ARP 3 pole bones found on this rig")
+            return {'CANCELLED'}
+        self.report({'INFO'}, f"{self.group.title()} poles -> {target_mode} ({count} bones)")
+        return {'FINISHED'}
+
+
 class ANIMMIX_OT_push_active_action(bpy.types.Operator):
     bl_idname = "animmix.push_active_action"
     bl_label = "Send Active Action to Mixer"
@@ -910,6 +953,7 @@ _CLASSES = (
     ANIMMIX_OT_create_arc_curve,
     ANIMMIX_OT_toggle_mover,
     ANIMMIX_OT_remove_mover,
+    ANIMMIX_OT_toggle_pole_parent,
     ANIMMIX_OT_push_active_action,
     ANIMMIX_OT_add_clip,
     ANIMMIX_OT_split_at_playhead,
@@ -927,13 +971,32 @@ _CLASSES = (
 )
 
 
+_KEYMAPS = []
+
+
 def register():
     for cls in _CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.anim_mixer = PointerProperty(type=ANIMMIX_PG_settings)
 
+    wm = bpy.context.window_manager
+    kc = wm.keyconfigs.addon if wm else None
+    if kc is not None:
+        km = kc.keymaps.new(name='Pose', space_type='EMPTY')
+        kmi_legs = km.keymap_items.new(ANIMMIX_OT_toggle_pole_parent.bl_idname, 'P', 'PRESS', ctrl=True, alt=True)
+        kmi_legs.properties.group = 'LEGS'
+        kmi_legs.properties.mode = 'TOGGLE'
+        _KEYMAPS.append((km, kmi_legs))
+        kmi_arms = km.keymap_items.new(ANIMMIX_OT_toggle_pole_parent.bl_idname, 'E', 'PRESS', ctrl=True, alt=True)
+        kmi_arms.properties.group = 'ARMS'
+        kmi_arms.properties.mode = 'TOGGLE'
+        _KEYMAPS.append((km, kmi_arms))
+
 
 def unregister():
+    for km, kmi in _KEYMAPS:
+        km.keymap_items.remove(kmi)
+    _KEYMAPS.clear()
     del bpy.types.Scene.anim_mixer
     for cls in reversed(_CLASSES):
         bpy.utils.unregister_class(cls)

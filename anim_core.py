@@ -470,6 +470,81 @@ def remove_motion_mover(obj: bpy.types.Object, root_bone_name: str) -> bool:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# ARP 3 Pole Parent Toggle (Knees & Elbows: Global <-> Local with zero pop)
+# ─────────────────────────────────────────────────────────────────────────────
+
+ARP_POLE_GROUPS = {
+    "LEGS": ("c_leg_pole.l", "c_leg_pole.r"),
+    "ARMS": ("c_arms_pole.l", "c_arms_pole.r"),
+    "ALL": ("c_leg_pole.l", "c_leg_pole.r", "c_arms_pole.l", "c_arms_pole.r"),
+}
+
+
+def get_pole_parent_mode(obj: bpy.types.Object, pole_bone_name: str) -> Optional[str]:
+    """Return 'LOCAL', 'GLOBAL', or None for an ARP 3 pole bone."""
+    if obj is None or obj.type != 'ARMATURE' or obj.pose is None:
+        return None
+    pb = obj.pose.bones.get(pole_bone_name)
+    if pb is None:
+        return None
+    c_local = pb.constraints.get("Child Of_local")
+    c_global = pb.constraints.get("Child Of_global")
+    if c_local is not None and c_local.influence > 0.5:
+        return 'LOCAL'
+    if c_global is not None and c_global.influence > 0.5:
+        return 'GLOBAL'
+    return None
+
+
+def set_pole_parent_mode(obj: bpy.types.Object, group: str, mode: str) -> int:
+    """Switch ARP 3 knee/elbow pole bones between LOCAL (follow limb/body) and GLOBAL (c_traj).
+
+    Updates the target Child Of constraint inverse matrix so the pole stays in place
+    with zero visual snap/pop when toggled.
+    """
+    if obj is None or obj.type != 'ARMATURE' or obj.pose is None:
+        return 0
+    bone_names = ARP_POLE_GROUPS.get(group, ())
+    if not bone_names:
+        return 0
+
+    changed = 0
+    for bname in bone_names:
+        pb = obj.pose.bones.get(bname)
+        if pb is None:
+            continue
+        c_local = pb.constraints.get("Child Of_local")
+        c_global = pb.constraints.get("Child Of_global")
+        c_smart = pb.constraints.get("Child Of_smart")
+        if c_local is None and c_global is None:
+            continue
+
+        # Capture current pose matrix in armature space before flipping constraints.
+        bpy.context.view_layer.update()
+        cur_arm_mat = pb.matrix.copy()
+
+        target_con = c_local if mode == 'LOCAL' else c_global
+        other_con = c_global if mode == 'LOCAL' else c_local
+
+        if other_con is not None:
+            other_con.influence = 0.0
+        if c_smart is not None:
+            c_smart.influence = 0.0
+        if target_con is not None:
+            if target_con.target == obj and target_con.subtarget in obj.pose.bones:
+                sub_pb = obj.pose.bones[target_con.subtarget]
+                # Keep pole visually stationary when switching parent space.
+                target_con.inverse_matrix = sub_pb.bone.matrix_local.inverted()
+                # If the parent bone is currently posed, compensate offset cleanly.
+                if (sub_pb.matrix - sub_pb.bone.matrix_local).to_translation().length > 1e-4:
+                    pb_rest = pb.bone.matrix_local
+                    target_con.inverse_matrix = sub_pb.matrix.inverted() @ cur_arm_mat @ pb_rest.inverted()
+            target_con.influence = 1.0
+        changed += 1
+    return changed
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # NLA Clip Mixer helpers
 # ─────────────────────────────────────────────────────────────────────────────
 
